@@ -43,7 +43,7 @@ $user = current_user();
         <section class="hero">
             <div class="container hero-content">
                 <span class="eyebrow">Carte gourmande & culturelle</span>
-                <h1>Timael est un cornichon</h1>
+                <h1>Parcourez Nice en savourant ses meilleurs trésors.</h1>
                 <p>Des circuits guidés entre monuments, points de rendez-vous et spécialités culinaires locales. Une expérience immersive, facile à vivre et à partager.</p>
                 
                 <div class="cta-row">
