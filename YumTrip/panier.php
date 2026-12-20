@@ -5,20 +5,27 @@ require_once __DIR__ . '/includes/functions.php';
 
 $db = db_connect();
 $cartItems = get_cart_items($db);
+$unavailableCartItems = get_unavailable_cart_items($db);
 $cartTotal = get_cart_total($db);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     if ($_POST['action'] === 'add') {
         $circuitId = (int) ($_POST['circuit_id'] ?? 0);
         if ($circuitId > 0) {
-            add_to_cart($circuitId);
+            try {
+                add_to_cart($db, $circuitId);
+                redirect(app_url('panier.php'));
+            } catch (InvalidArgumentException $e) {
+                $error = $e->getMessage();
+            }
         }
-        redirect(app_url('panier.php'));
     }
 
     if ($_POST['action'] === 'remove') {
-        $circuitId = (int) ($_POST['circuit_id'] ?? 0);
-        remove_from_cart($circuitId);
+        $cartKey = $_POST['circuit_id'] ?? '';
+        if (is_scalar($cartKey)) {
+            remove_from_cart($cartKey);
+        }
         redirect(app_url('panier.php'));
     }
 
@@ -60,8 +67,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 
         <div class="grid">
             <section class="card">
+                <?php if (!empty($unavailableCartItems)): ?>
+                    <div class="alert" role="status">
+                        Certains articles de votre ancien panier ne sont plus achetables. Ils sont exclus du total et de la commande ; retirez-les ci-dessous pour continuer.
+                    </div>
+                    <?php foreach ($unavailableCartItems as $unavailableItem): ?>
+                        <div class="item">
+                            <div>
+                                <strong><?= e($unavailableItem['label']) ?></strong><br>
+                                <span class="muted">Cet article est masqué, introuvable ou son tarif n’est plus réservable.</span>
+                            </div>
+                            <form method="post" action="panier.php">
+                                <input type="hidden" name="action" value="remove">
+                                <input type="hidden" name="circuit_id" value="<?= e($unavailableItem['key']) ?>">
+                                <button type="submit" class="primary">Retirer</button>
+                            </form>
+                        </div>
+                    <?php endforeach; ?>
+                <?php endif; ?>
+
                 <?php if (empty($cartItems)): ?>
-                    <p class="muted">Votre panier est vide pour le moment.</p>
+                    <?php if (empty($unavailableCartItems)): ?>
+                        <p class="muted">Votre panier est vide pour le moment.</p>
+                    <?php endif; ?>
                     <a href="index.php" class="btn primary">Découvrir les circuits</a>
                 <?php else: ?>
                     <?php foreach ($cartItems as $item): ?>

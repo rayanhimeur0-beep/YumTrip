@@ -66,6 +66,8 @@ img {
 
 .menu {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     gap: 28px;
     align-items: center;
 }
@@ -105,7 +107,8 @@ img {
     font-size: 3.3rem;
     line-height: 1.1;
     margin: 0 0 18px;
-    color: #ff0000;
+    color: #fff;
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.65);
     text-wrap: balance;
     animation: rise-in 650ms ease both;
 }
@@ -273,6 +276,8 @@ h2 {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
 }
 
 .price {
@@ -374,6 +379,21 @@ h2 {
     align-items: center;
 }
 
+.notice-box {
+    border-left: 5px solid var(--secondary);
+    border-radius: 12px;
+    padding: 18px 22px;
+    background: #fff;
+    color: var(--text);
+    line-height: 1.7;
+}
+
+.menu a:focus-visible,
+.card a:focus-visible {
+    outline: 3px solid var(--secondary);
+    outline-offset: 4px;
+}
+
 @keyframes rise-in {
     from {
         opacity: 0;
@@ -406,8 +426,23 @@ h2 {
 }
 
 @media (max-width: 700px) {
+    .nav {
+        align-items: flex-start;
+        gap: 12px;
+        flex-direction: column;
+    }
+
     .menu {
-        display: none;
+        width: 100%;
+        justify-content: flex-start;
+        gap: 10px 16px;
+        padding: 4px 0 10px;
+    }
+
+    .menu a {
+        min-height: 40px;
+        display: inline-flex;
+        align-items: center;
     }
 
     .grid,
@@ -422,5 +457,14 @@ h2 {
 
     .section-head {
         display: block;
+    }
+
+    .hero {
+        min-height: 500px;
+    }
+
+    .card-footer {
+        align-items: flex-start;
+        flex-direction: column;
     }
 }

@@ -87,6 +87,17 @@ function create_order(PDO $pdo, int $userId, int $circuitId, int $quantity = 1):
         throw new InvalidArgumentException('Circuit introuvable.');
     }
 
+    if ((int) ($item['is_public'] ?? 0) !== 1) {
+        throw new InvalidArgumentException('Ce circuit n’est plus disponible à la réservation.');
+    }
+
+    if ((int) ($item['price_defined'] ?? 1) !== 1 || (float) $item['price'] <= 0) {
+        throw new InvalidArgumentException('Le tarif de ce circuit est à définir ; la réservation en ligne n’est pas disponible.');
+    }
+    if ($quantity < 1) {
+        throw new InvalidArgumentException('La quantité demandée est invalide.');
+    }
+
     $total = (float) $item['price'] * $quantity;
     $stmt = $pdo->prepare('INSERT INTO orders (user_id, circuit_id, quantity, total, status) VALUES (:user_id, :circuit_id, :quantity, :total, :status)');
     $stmt->execute([
@@ -100,8 +111,21 @@ function create_order(PDO $pdo, int $userId, int $circuitId, int $quantity = 1):
     return ['order_id' => (int) $pdo->lastInsertId(), 'total' => $total];
 }
 
-function add_to_cart(int $circuitId): void
+function add_to_cart(PDO $pdo, int $circuitId): void
 {
+    $stmt = $pdo->prepare('SELECT price, price_defined, is_public FROM circuits WHERE id = :id LIMIT 1');
+    $stmt->execute([':id' => $circuitId]);
+    $circuit = $stmt->fetch();
+    if (!$circuit) {
+        throw new InvalidArgumentException('Circuit introuvable.');
+    }
+    if ((int) ($circuit['is_public'] ?? 0) !== 1) {
+        throw new InvalidArgumentException('Ce circuit n’est plus disponible et ne peut pas être ajouté au panier.');
+    }
+    if ((int) ($circuit['price_defined'] ?? 1) !== 1 || (float) $circuit['price'] <= 0) {
+        throw new InvalidArgumentException('Le tarif de ce circuit est à définir ; il ne peut pas être ajouté au panier.');
+    }
+
     if (!isset($_SESSION['cart'])) {
         $_SESSION['cart'] = [];
     }
@@ -113,10 +137,11 @@ function add_to_cart(int $circuitId): void
     $_SESSION['cart'][$circuitId]++;
 }
 
-function remove_from_cart(int $circuitId): void
+function remove_from_cart($circuitId): void
 {
-    if (isset($_SESSION['cart'][$circuitId])) {
-        unset($_SESSION['cart'][$circuitId]);
+    $key = (string) $circuitId;
+    if (isset($_SESSION['cart'][$key])) {
+        unset($_SESSION['cart'][$key]);
     }
 }
 
@@ -127,22 +152,33 @@ function clear_cart(): void
 
 function get_cart_items(PDO $pdo): array
 {
-    if (empty($_SESSION['cart'])) {
+    if (empty($_SESSION['cart']) || !is_array($_SESSION['cart'])) {
         return [];
     }
 
-    $ids = array_keys($_SESSION['cart']);
+    $ids = [];
+    foreach (array_keys($_SESSION['cart']) as $key) {
+        $id = cart_session_id($key);
+        if ($id !== null) {
+            $ids[$id] = $id;
+        }
+    }
     if ($ids === []) {
         return [];
     }
 
     $placeholders = implode(',', array_fill(0, count($ids), '?'));
     $stmt = $pdo->prepare('SELECT * FROM circuits WHERE id IN (' . $placeholders . ')');
-    $stmt->execute($ids);
+    $stmt->execute(array_values($ids));
     $circuits = $stmt->fetchAll();
 
     $items = [];
     foreach ($circuits as $circuit) {
+        if ((int) ($circuit['is_public'] ?? 0) !== 1
+            || (int) ($circuit['price_defined'] ?? 1) !== 1
+            || (float) $circuit['price'] <= 0) {
+            continue;
+        }
         $id = (int) $circuit['id'];
         $quantity = isset($_SESSION['cart'][$id]) ? (int) $_SESSION['cart'][$id] : 0;
         if ($quantity <= 0) {
@@ -162,6 +198,75 @@ function get_cart_items(PDO $pdo): array
     return $items;
 }
 
+/**
+ * Returns session entries that cannot be purchased, so an old cart can be
+ * explained and cleaned up without silently deleting its contents.
+ */
+function get_unavailable_cart_items(PDO $pdo): array
+{
+    if (empty($_SESSION['cart']) || !is_array($_SESSION['cart'])) {
+        return [];
+    }
+
+    $ids = [];
+    foreach (array_keys($_SESSION['cart']) as $key) {
+        $id = cart_session_id($key);
+        if ($id !== null) {
+            $ids[$id] = $id;
+        }
+    }
+
+    $circuitsById = [];
+    if ($ids !== []) {
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $stmt = $pdo->prepare('SELECT id, name, is_public, price, price_defined FROM circuits WHERE id IN (' . $placeholders . ')');
+        $stmt->execute(array_values($ids));
+        foreach ($stmt->fetchAll() as $circuit) {
+            $circuitsById[(int) $circuit['id']] = $circuit;
+        }
+    }
+
+    $unavailable = [];
+    foreach ($_SESSION['cart'] as $key => $quantity) {
+        $id = cart_session_id($key);
+        $validQuantity = (is_int($quantity) || (is_string($quantity) && ctype_digit($quantity)))
+            && (int) $quantity > 0;
+        $circuit = $id !== null ? ($circuitsById[$id] ?? null) : null;
+        $purchasable = $validQuantity && $circuit
+            && (int) ($circuit['is_public'] ?? 0) === 1
+            && (int) ($circuit['price_defined'] ?? 1) === 1
+            && (float) $circuit['price'] > 0;
+
+        if (!$purchasable) {
+            $unavailable[] = [
+                'key' => (string) $key,
+                'label' => $circuit ? $circuit['name'] : 'Circuit indisponible',
+            ];
+        }
+    }
+
+    return $unavailable;
+}
+
+/**
+ * Accept only positive, canonical integer keys from the session cart.
+ */
+function cart_session_id($key): ?int
+{
+    $value = (string) $key;
+    if ($value === '' || !ctype_digit($value)) {
+        return null;
+    }
+
+    $normalized = ltrim($value, '0');
+    if ($normalized === '' || $value !== $normalized || strlen($normalized) > strlen((string) PHP_INT_MAX)) {
+        return null;
+    }
+    $id = (int) $normalized;
+
+    return $id > 0 && (string) $id === $normalized ? $id : null;
+}
+
 function get_cart_total(PDO $pdo): float
 {
     $total = 0.0;
@@ -174,14 +279,54 @@ function get_cart_total(PDO $pdo): float
 
 function checkout_cart(PDO $pdo, int $userId): array
 {
-    $items = get_cart_items($pdo);
-    if ($items === []) {
+    if (empty($_SESSION['cart']) || !is_array($_SESSION['cart'])) {
         throw new InvalidArgumentException('Votre panier est vide.');
     }
 
-    $orders = [];
-    foreach ($items as $item) {
-        $orders[] = create_order($pdo, $userId, (int) $item['id'], (int) $item['quantity']);
+    // Validate every raw session entry before inserting any order. Legacy or
+    // forged cart contents must never be silently skipped during checkout.
+    $cart = [];
+    foreach ($_SESSION['cart'] as $key => $quantity) {
+        $id = cart_session_id($key);
+        $validQuantity = (is_int($quantity) || (is_string($quantity) && ctype_digit($quantity)))
+            && (int) $quantity > 0;
+        if ($id === null || !$validQuantity) {
+            throw new InvalidArgumentException('Un article de votre ancien panier n’est pas achetable. Retirez-le avant de valider la commande.');
+        }
+        $cart[$id] = (int) $quantity;
+    }
+
+    $pdo->beginTransaction();
+    try {
+        $ids = array_keys($cart);
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $check = $pdo->prepare('SELECT id, price, price_defined, is_public FROM circuits WHERE id IN (' . $placeholders . ')');
+        $check->execute($ids);
+        $circuitsById = [];
+        foreach ($check->fetchAll() as $circuit) {
+            $circuitsById[(int) $circuit['id']] = $circuit;
+        }
+
+        foreach ($cart as $id => $quantity) {
+            $circuit = $circuitsById[$id] ?? null;
+            if (!$circuit
+                || (int) ($circuit['is_public'] ?? 0) !== 1
+                || (int) ($circuit['price_defined'] ?? 1) !== 1
+                || (float) $circuit['price'] <= 0) {
+                throw new InvalidArgumentException('Un article de votre panier est masqué, introuvable ou sans tarif valide. Aucune commande n’a été créée ; retirez cet article pour continuer.');
+            }
+        }
+
+        $orders = [];
+        foreach ($cart as $id => $quantity) {
+            $orders[] = create_order($pdo, $userId, $id, $quantity);
+        }
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
     }
 
     clear_cart();

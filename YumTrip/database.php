@@ -1,6 +1,18 @@
 <?php
 require_once __DIR__ . '/config.php';
 
+function add_sqlite_column_if_missing(PDO $pdo, string $table, string $column, string $definition): void
+{
+    $columns = $pdo->query('PRAGMA table_info(' . $table . ')')->fetchAll();
+    foreach ($columns as $existingColumn) {
+        if ($existingColumn['name'] === $column) {
+            return;
+        }
+    }
+
+    $pdo->exec('ALTER TABLE ' . $table . ' ADD COLUMN ' . $column . ' ' . $definition);
+}
+
 function db_connect(): PDO
 {
     static $pdo = null;
@@ -44,9 +56,15 @@ function db_connect(): PDO
             start_point TEXT NOT NULL,
             points TEXT NOT NULL,
             image TEXT NOT NULL,
+            is_public INTEGER NOT NULL DEFAULT 1,
+            price_defined INTEGER NOT NULL DEFAULT 1,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )"
     );
+
+    // Additive, idempotent migrations preserve existing circuits and order history.
+    add_sqlite_column_if_missing($pdo, 'circuits', 'is_public', 'INTEGER NOT NULL DEFAULT 1');
+    add_sqlite_column_if_missing($pdo, 'circuits', 'price_defined', 'INTEGER NOT NULL DEFAULT 1');
 
     $pdo->exec(
         "CREATE TABLE IF NOT EXISTS orders (
@@ -62,53 +80,44 @@ function db_connect(): PDO
         )"
     );
 
-    $count = (int) $pdo->query('SELECT COUNT(*) FROM circuits')->fetchColumn();
-    if ($count === 0) {
-        $circuits = [
-            [
-                'name' => 'Circuit Riviera Gourmande',
-                'slug' => 'riviere-gourmande',
-                'description' => 'Un parcours au cœur de Nice, entre promeneurs, marchés et saveurs locales : une immersion dans les rues historiques et les spécialités niçoises.',
-                'duration' => '3 heures',
-                'price' => 39,
-                'difficulty' => 'Facile',
-                'specialties' => 'Socca, pissaladière, pan bagnat, salade niçoise',
-                'start_point' => 'Place Masséna',
-                'points' => 'Place Masséna, Cours Saleya, Rue Droite, Cathédrale Sainte-Réparate, Promenade des Anglais',
-                'image' => 'https://images.unsplash.com/photo-1501594907352-04cda38ebc29?auto=format&fit=crop&w=900&q=80'
-            ],
-            [
-                'name' => 'Le Cœur Historique de Nice',
-                'slug' => 'coeur-historique-nice',
-                'description' => 'Découvrez les monuments emblématiques et les quartiers aux parfums de la Méditerranée avec des pauses gourmandes à chaque étape.',
-                'duration' => '4 heures',
-                'price' => 49,
-                'difficulty' => 'Moyenne',
-                'specialties' => 'Ravioli niçois, ratatouille, tarte tropézienne, glace artisanale',
-                'start_point' => 'Cours Saleya',
-                'points' => 'Cours Saleya, Château de la Montagne, Place Rossetti, Rue de l’Hospitalité, Vieux Nice',
-                'image' => 'https://images.unsplash.com/photo-1491553895911-0055eca6402d?auto=format&fit=crop&w=900&q=80'
-            ],
-            [
-                'name' => 'Nice en Lumière',
-                'slug' => 'nice-en-lumiere',
-                'description' => 'Un circuit romantique et gourmand pour savourer lorsque le soleil tombe, entre monuments illuminés et spécialités locales de la région.',
-                'duration' => '2h30',
-                'price' => 34,
-                'difficulty' => 'Facile',
-                'specialties' => 'Bouchons niçois, légumes du marché, nougat, anisette',
-                'start_point' => 'Promenade des Anglais',
-                'points' => 'Promenade des Anglais, Parc Phoenix, Place Masséna, Rue de France, Quai des États-Unis',
-                'image' => 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=900&q=80'
-            ]
-        ];
+    // Keep the original three sample offers for order/history references, but remove them
+    // from public listings. Never delete or rewrite their prices or associated orders.
+    $pdo->exec("UPDATE circuits SET is_public = 0 WHERE slug IN ('riviere-gourmande', 'coeur-historique-nice', 'nice-en-lumiere')");
 
-        $insertSql = 'INSERT INTO circuits (name, slug, description, duration, price, difficulty, specialties, start_point, points, image) VALUES (:name, :slug, :description, :duration, :price, :difficulty, :specialties, :start_point, :points, :image)';
-        $stmt = $pdo->prepare($insertSql);
+    $circuits = [
+        [
+            'name' => 'Des ruelles au port',
+            'slug' => 'ruelles-au-port',
+            'description' => 'Un itinéraire autonome entre les places, ruelles et façades du Vieux-Nice, jusqu’au Port Lympia.',
+            'duration' => '2 h–2 h 45 · 2,7–3,2 km (estimations)',
+            'price' => 0,
+            'price_defined' => 0,
+            'difficulty' => 'Modérée',
+            'specialties' => 'Aucune dégustation ni repas inclus',
+            'start_point' => 'Place Masséna',
+            'points' => 'Place Masséna, Opéra Nice Côte d’Azur, Cours Saleya, Cathédrale Sainte-Réparate, Palais Lascaris, Place Garibaldi, Port Lympia',
+            'image' => 'image1.webp',
+        ],
+        [
+            'name' => 'Nice, ville de villégiature d’hiver',
+            'slug' => 'ville-villegiature-hiver',
+            'description' => 'Un parcours autonome sur les traces de la villégiature hivernale, de la Villa Masséna au Jardin Albert 1er.',
+            'duration' => '1 h 15–2 h · 1,5–2 km (estimations, hors visite intérieure)',
+            'price' => 0,
+            'price_defined' => 0,
+            'difficulty' => 'Faible à modérée',
+            'specialties' => 'Aucune dégustation incluse',
+            'start_point' => 'Villa Masséna',
+            'points' => 'Villa Masséna, Promenade des Anglais, façade du Negresco, Jardin Albert 1er',
+            'image' => 'image1.webp',
+        ],
+    ];
 
-        foreach ($circuits as $circuit) {
-            $stmt->execute($circuit);
-        }
+    $insertSql = 'INSERT OR IGNORE INTO circuits (name, slug, description, duration, price, difficulty, specialties, start_point, points, image, is_public, price_defined) VALUES (:name, :slug, :description, :duration, :price, :difficulty, :specialties, :start_point, :points, :image, 1, :price_defined)';
+    $stmt = $pdo->prepare($insertSql);
+
+    foreach ($circuits as $circuit) {
+        $stmt->execute($circuit);
     }
 
     $adminExists = $pdo->query("SELECT COUNT(*) FROM users WHERE email = 'admin@yumtreep.fr'")->fetchColumn();
@@ -122,13 +131,13 @@ function db_connect(): PDO
 
 function get_circuits(PDO $pdo): array
 {
-    $stmt = $pdo->query('SELECT * FROM circuits ORDER BY id ASC');
+    $stmt = $pdo->query('SELECT * FROM circuits WHERE is_public = 1 ORDER BY id ASC');
     return $stmt->fetchAll();
 }
 
 function get_circuit_by_slug(PDO $pdo, string $slug): ?array
 {
-    $stmt = $pdo->prepare('SELECT * FROM circuits WHERE slug = :slug LIMIT 1');
+    $stmt = $pdo->prepare('SELECT * FROM circuits WHERE slug = :slug AND is_public = 1 LIMIT 1');
     $stmt->execute([':slug' => $slug]);
     $result = $stmt->fetch();
 
