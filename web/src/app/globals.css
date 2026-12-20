@@ -1,0 +1,16 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-yum-cream: #fffaf5;
+  --color-yum-coral: #e76f51;
+  --color-yum-coral-dark: #c95a3f;
+  --color-yum-turquoise: #2a9d8f;
+  --font-sans: var(--font-montserrat), Arial, sans-serif;
+}
+
+body {
+  margin: 0;
+  background: #fffaf5;
+  color: #1f2937;
+  font-family: var(--font-montserrat), Arial, sans-serif;
+}
