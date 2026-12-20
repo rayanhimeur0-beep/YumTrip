@@ -105,6 +105,7 @@ img {
     font-size: 3.3rem;
     line-height: 1.1;
     margin: 0 0 18px;
+    color: #ff0000;
     text-wrap: balance;
     animation: rise-in 650ms ease both;
 }
