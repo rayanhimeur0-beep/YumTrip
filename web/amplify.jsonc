@@ -1,5 +1,15 @@
 {
   "name": "yumtrip",
+  "backend": {
+    "auth": {
+      "appName": "YumTrip",
+      "emailAndPassword": {
+        "enabled": true,
+        "minPasswordLength": 12,
+        "maxPasswordLength": 128
+      }
+    }
+  },
   "deploy": {
     "install": "npm ci",
     "build": "npx @aws-amplifygen3/adapter-nextjs",
