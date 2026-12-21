@@ -26,3 +26,8 @@ npm run lint
 npx tsc --noEmit
 npm run build
 ```
+
+## AWS Amplify Gen 3
+
+`amplify.jsonc` configures the Next.js adapter and writes deployment artifacts to
+`.amplify/`. It defines no Amplify backend, database, or authentication resources.
